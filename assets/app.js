@@ -101,6 +101,7 @@
       });
       if (m.read) { var s = document.createElement("span"); s.className = "chip"; s.textContent = "已读"; host.appendChild(s); }
     });
+    if (window.PolMotiv) window.PolMotiv.update();
   }
 
   /* ---------- 首页看板 ---------- */
