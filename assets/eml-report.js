@@ -129,7 +129,6 @@
     });
   }
   function addUI() {
-    if (window.top !== window.self) return;
     if (document.getElementById("emlReportFab")) return;
     var box = document.createElement("div"); box.id = "emlReportFab";
     box.style.cssText = "position:fixed;right:14px;bottom:14px;z-index:9998;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end";
@@ -138,6 +137,14 @@
     var j = document.createElement("button"); j.textContent = "📥 JSON"; j.style.cssText = "background:#fff;color:#1f5c8b;border:1px solid #1f5c8b;border-radius:20px;padding:8px 10px;font-size:13px;cursor:pointer";
     j.onclick = function () { var d = reportData(); download(new File([JSON.stringify(d, null, 2)], "学习做题记录-" + d.date + ".json", { type: "application/json" })); };
     box.appendChild(b); box.appendChild(j); document.body.appendChild(box);
+    var top = document.createElement("div"); top.id = "emlReportTop";
+    top.style.cssText = "margin:10px 0;padding:10px 12px;border:1px solid #cfe0f0;border-radius:10px;background:#f4f9ff;display:flex;align-items:center;gap:8px;flex-wrap:wrap";
+    top.innerHTML = '<b style="color:#1f5c8b">📨 学习报告：</b><span style="font-size:13px;color:#456">生成当天统计图表和 JSON 的 .eml 邮件草稿，打开后点击发送即可。</span>';
+    var tb = document.createElement("button"); tb.textContent = "生成 .eml 邮件草稿"; tb.style.cssText = "margin-left:auto;background:#1f5c8b;color:#fff;border:0;border-radius:16px;padding:6px 12px;font-size:13px;cursor:pointer"; tb.onclick = makeEML;
+    var tj = document.createElement("button"); tj.textContent = "下载 JSON"; tj.style.cssText = "background:#fff;color:#1f5c8b;border:1px solid #1f5c8b;border-radius:16px;padding:6px 10px;font-size:13px;cursor:pointer"; tj.onclick = j.onclick;
+    top.appendChild(tb); top.appendChild(tj);
+    var wrap = document.querySelector(".wrap, main, #main, .container") || document.body;
+    if (wrap.firstChild) wrap.insertBefore(top, wrap.firstChild); else wrap.appendChild(top);
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", addUI); else addUI();
 })();
