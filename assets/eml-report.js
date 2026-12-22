@@ -10,7 +10,7 @@
   function today() { var d = new Date(); return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); }
   function readLog() { try { return JSON.parse(localStorage.getItem(LOGKEY) || "{}") || {}; } catch (e) { return {}; } }
   function writeLog(o) { try { origSet.call(localStorage, LOGKEY, JSON.stringify(o)); } catch (e) { } }
-  function isNoise(k) { return /(^__)|(hw|hand|image|img|fcans|text|autosave|backup)/i.test(k); }
+  function isNoise(k) { return /(^__)|(hw|hand|image|img|fcans|text|autosave|backup|theme|auth|login|token|session|user|visitor|password|pref|setting|ui|font|zoom|manifest)/i.test(k); }
   function kindOf(k) {
     var s = String(k).toLowerCase();
     if (/mcq/.test(s)) return "选择题";
@@ -101,7 +101,9 @@
   };
 
   function reportData() {
-    var day = readLog()[today()] || {};
+    var rawDay = readLog()[today()] || {};
+    var day = {};
+    Object.keys(rawDay).forEach(function (k) { if (!isNoise(k)) day[k] = rawDay[k]; });
     var grouped = {}, rows = [], total = 0, details = [], qm = qMap();
     Object.keys(day).forEach(function (k) {
       var lab = labelOf(k), n = day[k].n || 0;
