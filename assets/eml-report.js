@@ -110,7 +110,7 @@
     return makeChart(d).then(function (chart) {
       var json = JSON.stringify(d, null, 2);
       var jf = new File([json], SUBJECT + "-学习做题记录-" + d.date + ".json", { type: "application/json" });
-      var text = reportText(d), html = '<!doctype html><html><body><h2>今日学习统计</h2><pre style="white-space:pre-wrap">' + text.replace(/&/g, "&amp;").replace(/</g, "&lt;") + '</pre><p>图表和 JSON 做题记录见附件。</p></body></html>';
+      var text = reportText(d), html = '<!doctype html><html><body><h2>' + SUBJECT + ' 今日学习统计</h2><pre style="white-space:pre-wrap">' + text.replace(/&/g, "&amp;").replace(/</g, "&lt;") + '</pre><p>图表和 JSON 做题记录见附件。</p></body></html>';
       return Promise.all([fileB64(jf), fileB64(chart)]).then(function (a) {
         var jb = a[0], cb = a[1], b1 = "----=_Mix_" + Date.now(), b2 = "----=_Alt_" + Date.now();
         var sub = SUBJECT + " 学习统计（图表+JSON） " + d.date, L = [];
