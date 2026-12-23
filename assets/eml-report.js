@@ -3,20 +3,38 @@
   if (window.__EML_REPORT_LOADED__) return;
   window.__EML_REPORT_LOADED__ = true;
   var LOGKEY = "__study_eml_log_v1";
+  var RETENTION_DAYS = 14;
   var SUBJECT = "思想政治理论";
   var RECIPIENTS = "1719215144@qq.com,lyhkarlisgodaurora@outlook.com";
   var origSet = Storage.prototype.setItem;
 
-  function today() { var d = new Date(); return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); }
+  function today() { var d = new Date(); function p(n) { return n < 10 ? "0" + n : "" + n; } return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()); }
+  function dayOf(ts) { var d = new Date(ts || Date.now()); function p(n) { return n < 10 ? "0" + n : "" + n; } return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()); }
   function readLog() { try { return JSON.parse(localStorage.getItem(LOGKEY) || "{}") || {}; } catch (e) { return {}; } }
-  function writeLog(o) { try { origSet.call(localStorage, LOGKEY, JSON.stringify(o)); } catch (e) { } }
-  function isNoise(k) { return /(^__)|(hw|hand|image|img|fcans|text|autosave|backup|theme|auth|login|token|session|user|visitor|password|pref|setting|ui|font|zoom|manifest)/i.test(k); }
+  function pruneLog(log) {
+    try {
+      var now = new Date(); now.setHours(0, 0, 0, 0);
+      var cutoff = new Date(now.getTime()); cutoff.setDate(cutoff.getDate() - (RETENTION_DAYS - 1));
+      Object.keys(log || {}).forEach(function (k) {
+        var m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(k);
+        if (!m) return;
+        var dt = new Date(+m[1], +m[2] - 1, +m[3]);
+        if (dt.getTime() < cutoff.getTime()) delete log[k];
+      });
+    } catch (e) { }
+    return log;
+  }
+  function writeLog(o) { try { pruneLog(o); origSet.call(localStorage, LOGKEY, JSON.stringify(o)); } catch (e) { } }
+  function isNoise(k) { return /(^__)|(hw|hand|image|img|text|autobak|autosave|backup|theme|auth|login|token|session|user|visitor|password|pref|setting|ui|font|zoom|manifest|sidebar|streak|kpstats|srs|wrong|seen|tasks|plan|remind|passed|exambest)/i.test(k); }
+  function isAnswerKey(k) { return /^pol_(quiz|prob)(:|$)/i.test(String(k)); }
   function kindOf(k) {
     var s = String(k).toLowerCase();
     if (/mcq/.test(s)) return "选择题";
     if (/judge/.test(s)) return "判断题";
     if (/fill/.test(s)) return "填空题";
     if (/self/.test(s)) return "自评题";
+    if (/(^|_)(ck|cp)(:|$)/.test(s)) return "本页自测";
+    if (/(^|_)fcans$/.test(s)) return "抽认卡";
     if (/\/ck|_ck|ck:/.test(s)) return "本页自测";
     if (/seen/.test(s)) return "阅读标记";
     if (/wrong/.test(s)) return "错题本";
@@ -32,7 +50,12 @@
     return "";
   }
   function chapterTitle(k) {
-    var M = window.MANIFEST || [], no = String(k).toLowerCase();
+    var no = String(k || "").toLowerCase();
+    var mm = /ch\d+[a-z]?/.exec(no), cid = mm ? mm[0] : "";
+    var C = window.CHAPTERS || {};
+    if (cid && C[cid]) return C[cid].title || C[cid].name || C[cid].id || "";
+    if (C[no]) return C[no].title || C[no].name || C[no].id || "";
+    var M = (window.MANIFEST || []).slice().sort(function (a, b) { return String(b.id || "").length - String(a.id || "").length; });
     for (var i = 0; i < M.length; i++) {
       var id = String(M[i].id || "").toLowerCase();
       if (id && no.indexOf(id) >= 0) return M[i].title || M[i].id;
@@ -54,10 +77,14 @@
   }
   function diffDetails(oldRaw, newRaw) {
     var o = parseJson(oldRaw), n = parseJson(newRaw), out = [];
-    if (o && n && typeof o === "object" && typeof n === "object" && !Array.isArray(o) && !Array.isArray(n)) {
-      Object.keys(n).forEach(function (sub) {
-        if (JSON.stringify(o[sub]) !== JSON.stringify(n[sub])) out.push({ qid: sub, old: compactVal(o[sub]), value: compactVal(n[sub]) });
-      });
+    if (n && typeof n === "object" && !Array.isArray(n)) {
+      if (o && typeof o === "object" && !Array.isArray(o)) {
+        Object.keys(n).forEach(function (sub) {
+          if (JSON.stringify(o[sub]) !== JSON.stringify(n[sub])) out.push({ qid: sub, old: compactVal(o[sub]), value: compactVal(n[sub]) });
+        });
+      } else {
+        Object.keys(n).forEach(function (sub) { out.push({ qid: sub, old: "", value: compactVal(n[sub]) }); });
+      }
       if (out.length) return out;
     }
     out.push({ qid: "", old: compactVal(o), value: compactVal(n) });
@@ -87,7 +114,7 @@
     var oldRaw = null; try { oldRaw = this.getItem(k); } catch (e) { }
     origSet.call(this, k, v);
     try {
-      if (k === LOGKEY || isNoise(k) || String(k).indexOf("__") === 0) return;
+      if (k === LOGKEY || !isAnswerKey(k) || String(k).indexOf("__") === 0) return;
       var log = readLog(), d = today();
       if (!log[d]) log[d] = {};
       if (!log[d][k]) log[d][k] = { n: 0, last: 0, details: [] };
@@ -101,9 +128,9 @@
   };
 
   function reportData() {
-    var rawDay = readLog()[today()] || {};
+    var rawLog = pruneLog(readLog()); var rawDay = rawLog[today()] || {};
     var day = {};
-    Object.keys(rawDay).forEach(function (k) { if (!isNoise(k)) day[k] = rawDay[k]; });
+    Object.keys(rawDay).forEach(function (k) { if (isAnswerKey(k)) day[k] = rawDay[k]; });
     var grouped = {}, rows = [], total = 0, details = [], qm = qMap();
     Object.keys(day).forEach(function (k) {
       var lab = labelOf(k), n = day[k].n || 0;
@@ -111,8 +138,8 @@
       total += n;
       if (!grouped[lab]) grouped[lab] = { label: lab, count: 0, last: 0 };
       grouped[lab].count += n; grouped[lab].last = Math.max(grouped[lab].last, day[k].last || 0);
-      var arr = day[k].details || [];
-      if (!arr.length) arr = [{ qid: "", old: "", value: "", ts: day[k].last || 0 }];
+      var arr = (day[k].details || []).filter(function (x) { return x && x.ts && dayOf(x.ts) === today(); });
+      if (!arr.length && day[k].last && dayOf(day[k].last) === today()) arr = [{ qid: "", old: "", value: "", ts: day[k].last }];
       arr.forEach(function (x) {
         var qid = x.qid || "";
         var info = qid && qm[qid] ? qm[qid] : null;
@@ -121,14 +148,15 @@
         details.push({
           chapter: ct, module: lab, kind: kindOf(k) || (info && info.kind) || "",
           qid: qid, no: no, text: info ? info.text : "",
-          old: x.old || "", value: x.value || "", ts: x.ts || day[k].last || 0
+          value: x.value || "", ts: x.ts
         });
       });
     });
     details.sort(function (a, b) { return (a.ts || 0) - (b.ts || 0); });
+    var uniq = {}, uq = 0; details.forEach(function (x) { var uk = (x.qid || (x.chapter + "|" + x.module + "|" + x.value)); if (!uniq[uk]) { uniq[uk] = 1; uq++; } });
     Object.keys(grouped).forEach(function (k) { rows.push(grouped[k]); });
     rows.sort(function (a, b) { return b.count - a.count; });
-    return { subject: SUBJECT, date: today(), site: document.title || location.hostname, url: location.href, totals: { events: total, rows: rows.length, details: details.length }, modules: rows, details: details, records: day, generatedAt: new Date().toISOString() };
+    return { subject: SUBJECT, date: today(), site: document.title || location.hostname, url: location.href, totals: { events: total, questions: uq, rows: rows.length, details: details.length }, modules: rows, details: details, records: day, generatedAt: new Date().toISOString() };
   }
   function detailLine(d) {
     var chapter = d.chapter ? "[" + d.chapter + "] " : "";
@@ -140,13 +168,33 @@
     return "- " + chapter + (d.module || "") + " · " + kind + no + qid + text + val;
   }
   function reportText(d) {
-    var L = ["科目：" + (d.subject || SUBJECT), d.site, "日期：" + d.date, "", "今日记录次数合计：" + d.totals.events];
-    if (!d.modules.length) { L.push("今日暂无做题/学习记录。"); return L.join("\n"); }
+    var L = ["科目：" + (d.subject || SUBJECT), d.site, "日期：" + d.date, "", "今日答题记录（仅统计实际作答，不含任务/错题本/间隔复习/备份等系统写入）", "作答次数合计：" + d.totals.events + "（去重题目：" + (d.totals.questions || 0) + " 题）"];
+    if (!d.modules.length) { L.push("今日暂无答题记录。"); return L.join("\n"); }
     L.push("模块统计：");
     d.modules.forEach(function (r) { L.push("- " + r.label + "：" + r.count + " 次"); });
     if (d.details && d.details.length) {
-      L.push("", "详细题目记录：");
-      d.details.slice(-300).forEach(function (x) { L.push(detailLine(x)); });
+      L.push("", "今日详细答题记录（同题多次作答合并显示）：");
+      var groups = {}, order = [];
+      d.details.slice(-300).forEach(function (x) {
+        var key = x.qid || (x.module + "|" + x.value);
+        if (!groups[key]) { groups[key] = { x: x, n: 0, ok: 0, bad: 0, last: "" }; order.push(key); }
+        var g = groups[key]; g.n++;
+        var v = parseJson(x.value), hasOk = v && typeof v === "object" && (typeof v.ok === "boolean" || typeof v.ok === "number");
+        if (hasOk) { if (v.ok === true || v.ok === 1) g.ok++; else g.bad++; }
+        if (v && typeof v === "object") { if (v.last != null) g.last = String(v.last); else if (v.a != null) g.last = String(v.a); }
+      });
+      order.forEach(function (key) {
+        var g = groups[key], x = g.x;
+        var chapter = x.chapter ? "[" + x.chapter + "] " : "";
+        var no = x.no ? "第" + x.no + "题" : "";
+        var qid = x.qid ? "（" + x.qid + "）" : "";
+        var kind = x.kind ? x.kind + " · " : "";
+        var text = x.text ? "：" + String(x.text).slice(0, 90) : "";
+        var res = g.n + "次作答";
+        if (g.ok + g.bad > 0) res += "（对" + g.ok + "次/错" + g.bad + "次）";
+        if (g.last) res += "，最后一次：" + g.last;
+        L.push("- " + chapter + (x.module || "") + " · " + kind + no + qid + text + "：" + res);
+      });
     }
     return L.join("\n");
   }
@@ -156,7 +204,7 @@
         var rows = d.modules || [], W = 1100, top = 110, rowH = 32, H = Math.max(420, top + Math.min(rows.length, 28) * rowH + 50);
         var cv = document.createElement("canvas"); cv.width = W; cv.height = H;
         var c = cv.getContext("2d"); c.fillStyle = "#fff"; c.fillRect(0, 0, W, H);
-        c.fillStyle = "#1f5c8b"; c.font = "bold 32px sans-serif"; c.fillText("今日学习统计", 36, 48);
+        c.fillStyle = "#1f5c8b"; c.font = "bold 32px sans-serif"; c.fillText(SUBJECT + " 今日学习统计", 36, 48);
         c.fillStyle = "#334"; c.font = "18px sans-serif"; c.fillText((d.site || "") + " · " + d.date + " · 记录 " + d.totals.events + " 次", 36, 78);
         if (!rows.length) { c.fillStyle = "#666"; c.font = "22px sans-serif"; c.fillText("今日暂无学习记录", 36, 150); }
         var max = Math.max.apply(null, rows.map(function (r) { return r.count; }).concat([1]));
@@ -169,7 +217,7 @@
           c.fillStyle = "#4f8fbf"; c.fillRect(560, y + 8, bw, 14);
           c.fillStyle = "#233"; c.fillText(String(r.count), 560 + bw + 8, y + 21);
         });
-        cv.toBlob(function (blob) { resolve(blob ? new File([blob], "学习统计图表-" + d.date + ".png", { type: "image/png" }) : null); }, "image/png");
+        cv.toBlob(function (blob) { resolve(blob ? new File([blob], SUBJECT + "-学习统计图表-" + d.date + ".png", { type: "image/png" }) : null); }, "image/png");
       } catch (e) { resolve(null); }
     });
   }
@@ -181,21 +229,21 @@
     var d = reportData();
     return makeChart(d).then(function (chart) {
       var json = JSON.stringify(d, null, 2);
-      var jf = new File([json], "学习做题记录-" + d.date + ".json", { type: "application/json" });
-      var text = reportText(d), html = '<!doctype html><html><body><h2>今日学习统计</h2><pre style="white-space:pre-wrap">' + text.replace(/&/g, "&amp;").replace(/</g, "&lt;") + '</pre><p>图表和 JSON 做题记录见附件。</p></body></html>';
+      var jf = new File([json], SUBJECT + "-学习做题记录-" + d.date + ".json", { type: "application/json" });
+      var text = reportText(d), html = '<!doctype html><html><body><h2>' + SUBJECT + ' 今日学习统计</h2><pre style="white-space:pre-wrap">' + text.replace(/&/g, "&amp;").replace(/</g, "&lt;") + '</pre><p>图表和 JSON 做题记录见附件。</p></body></html>';
       return Promise.all([fileB64(jf), fileB64(chart)]).then(function (a) {
         var jb = a[0], cb = a[1], b1 = "----=_Mix_" + Date.now(), b2 = "----=_Alt_" + Date.now();
-        var sub = "学习统计（图表+JSON） " + d.date, L = [];
+        var sub = SUBJECT + "学习统计（图表+JSON） " + d.date, L = [];
         L.push("To: " + RECIPIENTS.replace(/,/g, ", "));
         L.push("Subject: =?UTF-8?B?" + b64u(sub) + "?=");
         L.push("MIME-Version: 1.0"); L.push("X-Unsent: 1"); L.push('Content-Type: multipart/mixed; boundary="' + b1 + '"'); L.push("");
         L.push("--" + b1); L.push('Content-Type: multipart/alternative; boundary="' + b2 + '"'); L.push("");
         L.push("--" + b2); L.push("Content-Type: text/plain; charset=UTF-8"); L.push("Content-Transfer-Encoding: base64"); L.push(""); L.push(wrap(b64u(text)));
         L.push("--" + b2); L.push("Content-Type: text/html; charset=UTF-8"); L.push("Content-Transfer-Encoding: base64"); L.push(""); L.push(wrap(b64u(html))); L.push("--" + b2 + "--");
-        L.push("--" + b1); L.push('Content-Type: image/png; name="chart.png"'); L.push("Content-Transfer-Encoding: base64"); L.push('Content-Disposition: attachment; filename="study-chart-' + d.date + '.png"'); L.push(""); L.push(wrap(cb));
-        L.push("--" + b1); L.push('Content-Type: application/json; name="records.json"'); L.push("Content-Transfer-Encoding: base64"); L.push('Content-Disposition: attachment; filename="study-records-' + d.date + '.json"'); L.push(""); L.push(wrap(jb));
+        L.push("--" + b1); L.push('Content-Type: image/png; name="chart.png"'); L.push("Content-Transfer-Encoding: base64"); L.push('Content-Disposition: attachment; filename="politics-chart-' + d.date + '.png"'); L.push(""); L.push(wrap(cb));
+        L.push("--" + b1); L.push('Content-Type: application/json; name="records.json"'); L.push("Content-Transfer-Encoding: base64"); L.push('Content-Disposition: attachment; filename="politics-records-' + d.date + '.json"'); L.push(""); L.push(wrap(jb));
         L.push("--" + b1 + "--"); L.push("");
-        var eml = new File([L.join("\r\n") + "\r\n"], "学习统计-" + d.date + ".eml", { type: "message/rfc822" });
+        var eml = new File([L.join("\r\n") + "\r\n"], SUBJECT + "-学习统计-" + d.date + ".eml", { type: "message/rfc822" });
         download(eml);
         alert("已生成邮件草稿 .eml：已添加 X-Unsent 草稿标记；若 Outlook/Thunderbird 仍以只读方式打开，请选择“编辑为新邮件/Edit as New Message”后再发送。");
       });
@@ -208,11 +256,11 @@
     var b = document.createElement("button"); b.textContent = "📨 " + SUBJECT + " 报告(.eml)"; b.style.cssText = "background:#1f5c8b;color:#fff;border:0;border-radius:20px;padding:8px 12px;font-size:13px;box-shadow:0 2px 8px rgba(0,0,0,.2);cursor:pointer";
     b.onclick = makeEML;
     var j = document.createElement("button"); j.textContent = "📥 JSON"; j.style.cssText = "background:#fff;color:#1f5c8b;border:1px solid #1f5c8b;border-radius:20px;padding:8px 10px;font-size:13px;cursor:pointer";
-    j.onclick = function () { var d = reportData(); download(new File([JSON.stringify(d, null, 2)], "学习做题记录-" + d.date + ".json", { type: "application/json" })); };
+    j.onclick = function () { var d = reportData(); download(new File([JSON.stringify(d, null, 2)], SUBJECT + "-学习做题记录-" + d.date + ".json", { type: "application/json" })); };
     box.appendChild(b); box.appendChild(j); document.body.appendChild(box);
     var top = document.createElement("div"); top.id = "emlReportTop";
     top.style.cssText = "margin:10px 0;padding:10px 12px;border:1px solid #cfe0f0;border-radius:10px;background:#f4f9ff;display:flex;align-items:center;gap:8px;flex-wrap:wrap";
-    top.innerHTML = '<b style="color:#1f5c8b">📨 ' + SUBJECT + ' 学习报告：</b><span style="font-size:13px;color:#456">生成当天统计图表、详细题目记录 JSON 和 .eml 邮件草稿；打开后如为只读，请用“编辑为新邮件”后再发送。</span>';
+    top.innerHTML = '<b style="color:#1f5c8b">📨 ' + SUBJECT + ' 学习报告：</b><span style="font-size:13px;color:#456">生成当天统计图表、详细题目记录 JSON 和 .eml 邮件草稿（本地保留最近14天）；打开后如为只读，请用“编辑为新邮件”后再发送。</span>';
     var tb = document.createElement("button"); tb.textContent = "生成 .eml 邮件草稿"; tb.style.cssText = "margin-left:auto;background:#1f5c8b;color:#fff;border:0;border-radius:16px;padding:6px 12px;font-size:13px;cursor:pointer"; tb.onclick = makeEML;
     var tj = document.createElement("button"); tj.textContent = "下载 JSON"; tj.style.cssText = "background:#fff;color:#1f5c8b;border:1px solid #1f5c8b;border-radius:16px;padding:6px 10px;font-size:13px;cursor:pointer"; tj.onclick = j.onclick;
     top.appendChild(tb); top.appendChild(tj);
